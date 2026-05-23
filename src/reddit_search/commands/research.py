@@ -82,6 +82,8 @@ def research_command(
             raise BadRequestError("--max-subs must be 1..15")
         if not (1 <= posts_per_sub <= 50):
             raise BadRequestError("--posts-per-sub must be 1..50")
+        if not (0 <= top_comments_for <= 50):
+            raise BadRequestError("--top-comments-for must be 0..50")
         if time not in endpoints.TIME_FILTERS:
             raise BadRequestError(
                 f"--time must be one of {list(endpoints.TIME_FILTERS)}"
@@ -117,6 +119,8 @@ def research_command(
             )
     except RedditError as e:
         emit_error(e, pretty=app_ctx.pretty)
+    except ValueError as e:
+        emit_error(BadRequestError(str(e)), pretty=app_ctx.pretty)
 
 
 async def _research(
@@ -241,6 +245,9 @@ async def _research(
             )
             for p, raw in zip(top_n, cm_responses):
                 if isinstance(raw, dict) and "error" in raw and "kind" not in raw:
+                    warnings.append(
+                        f"comment enrichment failed for post {p.get('id')}: {raw['error']}"
+                    )
                     continue
                 parsed = parsers.parse_post_with_comments(raw)
                 comment_data.append(

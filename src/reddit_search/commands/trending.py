@@ -88,9 +88,10 @@ def trending_command(
         # Aggregate posts; dedupe by id.
         seen: set[str] = set()
         all_posts: list[dict] = []
+        warnings: list[str] = []
         for raw in responses:
             if isinstance(raw, dict) and raw.get("error"):
-                # Surface error but keep going.
+                warnings.append(f"source fetch failed: {raw['error']}")
                 continue
             listing = parsers.normalize_post_listing(raw)
             for p in listing["posts"]:
@@ -121,8 +122,9 @@ def trending_command(
             "stats": {
                 "candidates_fetched": len(all_posts),
                 "returned": len(ranked),
+                "source_failures": len(warnings),
             },
-            "warnings": [],
+            "warnings": warnings,
         }
         emit(envelope, pretty=app_ctx.pretty)
         if not ranked:
@@ -132,6 +134,8 @@ def trending_command(
             )
     except RedditError as e:
         emit_error(e, pretty=app_ctx.pretty)
+    except ValueError as e:
+        emit_error(BadRequestError(str(e)), pretty=app_ctx.pretty)
 
 
 async def _fetch_all(
@@ -148,7 +152,10 @@ async def _fetch_all(
     ) as fetcher:
         # First-round fetches
         first_coros = [fetcher.fetch(u, k) for (u, k) in urls]
-        first = await gather_with_partial_failures(first_coros)
+        first = await gather_with_partial_failures(
+            first_coros,
+            error_handler=lambda e: {"error": str(e)},
+        )
 
         # For pages 2..N of /new, walk the after cursor from the first /new fetch.
         results = list(first)
@@ -167,7 +174,11 @@ async def _fetch_all(
                 page_url = endpoints.subreddit_listing(
                     sub, "new", limit=100, after=cursor
                 )
-                page = await fetcher.fetch(page_url, "subreddit.new")
+                try:
+                    page = await fetcher.fetch(page_url, "subreddit.new")
+                except Exception as e:  # keep partial results visible to callers
+                    extra.append({"error": str(e)})
+                    break
                 extra.append(page)
                 cursor = None
                 if isinstance(page, dict):

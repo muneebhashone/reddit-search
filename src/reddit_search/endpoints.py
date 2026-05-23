@@ -12,8 +12,9 @@ returned bodies.
 
 from __future__ import annotations
 
+import re
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlparse, urlencode
 
 BASE = "https://old.reddit.com"
 OAUTH_BASE = "https://oauth.reddit.com"
@@ -24,6 +25,10 @@ SEARCH_SORTS = ("relevance", "hot", "top", "new", "comments")
 COMMENT_SORTS = ("best", "top", "new", "controversial", "old", "qa", "confidence")
 USER_SORTS = ("new", "top", "hot", "controversial")
 TIME_FILTERS = ("hour", "day", "week", "month", "year", "all")
+
+_SUBREDDIT_RE = re.compile(r"^[A-Za-z0-9_]{2,21}$")
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{3,20}$")
+_POST_ID_RE = re.compile(r"^[A-Za-z0-9]+$")
 
 
 def _qs(params: dict[str, Any]) -> str:
@@ -41,20 +46,55 @@ def _qs(params: dict[str, Any]) -> str:
 
 def normalize_subreddit(name: str) -> str:
     """Strip leading 'r/', '/r/', leading slash, etc. Return bare name."""
-    n = name.strip().lstrip("/")
-    if n.lower().startswith("r/"):
-        n = n[2:]
-    return n.strip("/")
+    raw = name.strip()
+    is_url = "://" in raw
+    if is_url:
+        path = urlparse(raw).path
+        parts = [p for p in path.split("/") if p]
+        if "r" in [p.lower() for p in parts]:
+            idx = [p.lower() for p in parts].index("r")
+            raw = parts[idx + 1] if idx + 1 < len(parts) else ""
+    parts = [p for p in raw.lstrip("/").split("/") if p]
+    if parts and parts[0].lower() == "r":
+        parts = parts[1:]
+    if not is_url and len(parts) > 1:
+        raise ValueError(
+            "invalid subreddit name; pass a bare subreddit like r/python, not a nested path"
+        )
+    n = parts[0] if parts else raw.strip("/")
+    if not _SUBREDDIT_RE.fullmatch(n):
+        raise ValueError(
+            "invalid subreddit name; use a bare r/name value with letters, numbers, or underscores"
+        )
+    return n
 
 
 def normalize_username(name: str) -> str:
     """Strip leading 'u/', '/u/', '@', etc."""
-    n = name.strip().lstrip("@").lstrip("/")
-    for prefix in ("u/", "user/"):
-        if n.lower().startswith(prefix):
-            n = n[len(prefix) :]
-            break
-    return n.strip("/")
+    raw = name.strip().lstrip("@")
+    is_url = "://" in raw
+    if is_url:
+        path = urlparse(raw).path
+        parts = [p for p in path.split("/") if p]
+        lowered = [p.lower() for p in parts]
+        for marker in ("u", "user"):
+            if marker in lowered:
+                idx = lowered.index(marker)
+                raw = parts[idx + 1] if idx + 1 < len(parts) else ""
+                break
+    parts = [p for p in raw.lstrip("/").split("/") if p]
+    if parts and parts[0].lower() in ("u", "user"):
+        parts = parts[1:]
+    if not is_url and len(parts) > 1:
+        raise ValueError(
+            "invalid username; pass a bare username like u/spez, not a nested path"
+        )
+    n = parts[0] if parts else raw.strip("/")
+    if not _USERNAME_RE.fullmatch(n):
+        raise ValueError(
+            "invalid username; use a bare username with letters, numbers, underscores, or hyphens"
+        )
+    return n
 
 
 def extract_post_id(value: str) -> str:
@@ -69,18 +109,39 @@ def extract_post_id(value: str) -> str:
     """
     v = value.strip()
     if v.startswith("t3_"):
-        return v[3:]
+        v = v[3:]
+        if v.endswith(".json"):
+            v = v[:-5]
+        if not _POST_ID_RE.fullmatch(v):
+            raise ValueError("invalid post id")
+        return v
     if "://" in v or v.startswith("/"):
         # URL or permalink
-        parts = [p for p in v.split("/") if p]
-        if "comments" in parts:
-            idx = parts.index("comments")
+        parsed = urlparse(v)
+        parts = [p for p in parsed.path.split("/") if p]
+        lowered = [p.lower() for p in parts]
+        if parsed.netloc.lower().endswith("redd.it") and parts:
+            pid = parts[0]
+            if pid.endswith(".json"):
+                pid = pid[:-5]
+            if not _POST_ID_RE.fullmatch(pid):
+                raise ValueError("invalid post id in URL")
+            return pid
+        if "comments" in lowered:
+            idx = lowered.index("comments")
             if idx + 1 < len(parts):
                 pid = parts[idx + 1]
                 # Strip .json if present
                 if pid.endswith(".json"):
                     pid = pid[:-5]
+                if not _POST_ID_RE.fullmatch(pid):
+                    raise ValueError("invalid post id in URL")
                 return pid
+        raise ValueError("could not extract a Reddit post id from URL")
+    if v.endswith(".json"):
+        v = v[:-5]
+    if not _POST_ID_RE.fullmatch(v):
+        raise ValueError("invalid post id")
     return v
 
 

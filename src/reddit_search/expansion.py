@@ -57,14 +57,36 @@ def expand_stubs(
     calls = 0
     errors: list[str] = []
     new_stubs_aggregate: list[dict[str, Any]] = []
+    remaining_selected_stubs: list[dict[str, Any]] = []
+    requested_children = 0
+    budget_hit = False
 
     for stub in selected:
         children: list[str] = list(stub.get("children_ids") or [])
         if not children:
+            remaining_selected_stubs.append(stub)
             continue
+        remaining_budget = expand_limit - requested_children
+        if remaining_budget <= 0:
+            remaining_selected_stubs.append(stub)
+            budget_hit = True
+            continue
+        children_to_fetch = children[:remaining_budget]
+        children_left = children[remaining_budget:]
+        if children_left:
+            remaining = dict(stub)
+            remaining["children_ids"] = children_left
+            remaining["count"] = max(
+                int(stub.get("count") or 0) - len(children_to_fetch),
+                len(children_left),
+            )
+            remaining_selected_stubs.append(remaining)
+            budget_hit = True
         # Reddit truncates ``children`` to 100 IDs per call.
-        for chunk_start in range(0, len(children), endpoints.MORECHILDREN_MAX_CHILDREN):
-            chunk = children[
+        for chunk_start in range(
+            0, len(children_to_fetch), endpoints.MORECHILDREN_MAX_CHILDREN
+        ):
+            chunk = children_to_fetch[
                 chunk_start : chunk_start + endpoints.MORECHILDREN_MAX_CHILDREN
             ]
             url, form = endpoints.morechildren(
@@ -74,8 +96,18 @@ def expand_stubs(
                 resp = client.post_form(url, form, ttl_key="comments")
             except RedditError as e:
                 errors.append(f"stub {stub.get('id')}: {e.message}")
-                continue
+                failed = dict(stub)
+                failed["children_ids"] = (
+                    chunk + children_to_fetch[chunk_start + len(chunk) :]
+                )
+                failed["count"] = max(
+                    int(stub.get("count") or 0) - chunk_start,
+                    len(failed["children_ids"]),
+                )
+                remaining_selected_stubs.append(failed)
+                break
             calls += 1
+            requested_children += len(chunk)
             new_comments, returned_stubs = parsers.parse_more_response(resp)
             attached = parsers.splice_expanded(tree, new_comments)
             expanded_total += attached
@@ -83,8 +115,8 @@ def expand_stubs(
 
     return {
         "expanded_via_oauth": expanded_total,
-        "remaining_stubs": leftover + new_stubs_aggregate,
-        "expand_limit_hit": limit_hit,
+        "remaining_stubs": leftover + remaining_selected_stubs + new_stubs_aggregate,
+        "expand_limit_hit": limit_hit or budget_hit,
         "calls_made": calls,
         "errors": errors,
     }

@@ -35,6 +35,17 @@ def test_disabled_cache_does_not_persist(tmp_path: Path) -> None:
     c.close()
 
 
+def test_disabled_cache_does_not_create_directory(tmp_path: Path) -> None:
+    missing = tmp_path / "missing-cache-dir"
+    c = RedditCache(directory=missing, enabled=False)
+    try:
+        assert not missing.exists()
+        assert c.stats()["enabled"] is False
+        assert c.clear() == 0
+    finally:
+        c.close()
+
+
 def test_ttl_expiry(cache: RedditCache) -> None:
     cache.set("u", {"a": 1}, ttl=1)
     assert cache.get("u") == {"a": 1}

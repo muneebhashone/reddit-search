@@ -6,7 +6,7 @@ import typer
 
 from reddit_search import endpoints, parsers
 from reddit_search.context import AppContext
-from reddit_search.errors import RedditError
+from reddit_search.errors import BadRequestError, RedditError
 from reddit_search.output import emit, emit_error
 
 
@@ -49,3 +49,5 @@ def about_command(
         emit(envelope, pretty=app_ctx.pretty)
     except RedditError as e:
         emit_error(e, pretty=app_ctx.pretty)
+    except ValueError as e:
+        emit_error(BadRequestError(str(e)), pretty=app_ctx.pretty)

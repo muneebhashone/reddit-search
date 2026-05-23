@@ -71,6 +71,10 @@ def post_command(
             expand_limit = 0
         if expand_limit < 0:
             raise BadRequestError("--expand-limit must be >= 0")
+        if not (1 <= comment_limit <= 500):
+            raise BadRequestError("--comment-limit must be 1..500")
+        if not (1 <= comment_depth <= 20):
+            raise BadRequestError("--comment-depth must be 1..20")
 
         params: dict[str, object] = {"sort": comment_sort}
         if full:
@@ -158,6 +162,8 @@ def post_command(
         emit(envelope, pretty=app_ctx.pretty)
     except RedditError as e:
         emit_error(e, pretty=app_ctx.pretty)
+    except ValueError as e:
+        emit_error(BadRequestError(str(e)), pretty=app_ctx.pretty)
 
 
 def _count_comments(tree: list[dict[str, object]]) -> int:

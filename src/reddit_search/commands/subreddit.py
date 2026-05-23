@@ -89,3 +89,5 @@ def subreddit_command(
             )
     except RedditError as e:
         emit_error(e, pretty=app_ctx.pretty)
+    except ValueError as e:
+        emit_error(BadRequestError(str(e)), pretty=app_ctx.pretty)

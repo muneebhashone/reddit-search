@@ -51,9 +51,15 @@ class RedditCache:
 
     def __init__(self, *, enabled: bool = True, directory: Path | None = None) -> None:
         self.enabled = enabled
-        self._dir = directory or cache_dir()
-        # `size_limit` caps the cache at ~256 MB.
-        self._dc = diskcache.Cache(str(self._dir), size_limit=256 * 1024 * 1024)
+        self._dir = directory or (
+            cache_dir() if enabled else Path.home() / ".cache" / "reddit-search"
+        )
+        # `--no-cache` should not touch the filesystem at all.
+        self._dc = (
+            diskcache.Cache(str(self._dir), size_limit=256 * 1024 * 1024)
+            if enabled
+            else None
+        )
 
     @staticmethod
     def make_key(url: str) -> str:
@@ -61,6 +67,8 @@ class RedditCache:
 
     def get(self, url: str) -> Any | None:
         if not self.enabled:
+            return None
+        if self._dc is None:
             return None
         key = self.make_key(url)
         raw = self._dc.get(key)
@@ -76,6 +84,8 @@ class RedditCache:
     def set(self, url: str, value: Any, *, ttl: int) -> None:
         if not self.enabled:
             return
+        if self._dc is None:
+            return
         key = self.make_key(url)
         try:
             payload = json.dumps(value, ensure_ascii=False)
@@ -87,25 +97,32 @@ class RedditCache:
         # diskcache exposes hits/misses via .stats() (enabled=True), and volume()
         # gives the size on disk. .stats() returns (hits, misses).
         try:
-            hits, misses = self._dc.stats(enable=True, reset=False)
+            hits, misses = (
+                self._dc.stats(enable=True, reset=False)
+                if self._dc is not None
+                else (0, 0)
+            )
         except Exception:
             hits, misses = (0, 0)
         return {
             "directory": str(self._dir),
-            "size_bytes": self._dc.volume(),
-            "count": len(self._dc),
+            "size_bytes": self._dc.volume() if self._dc is not None else 0,
+            "count": len(self._dc) if self._dc is not None else 0,
             "hits": hits,
             "misses": misses,
             "enabled": self.enabled,
         }
 
     def clear(self) -> int:
+        if self._dc is None:
+            return 0
         count = len(self._dc)
         self._dc.clear()
         return count
 
     def close(self) -> None:
         try:
-            self._dc.close()
+            if self._dc is not None:
+                self._dc.close()
         except Exception:
             pass

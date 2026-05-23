@@ -17,6 +17,7 @@ from reddit_search import endpoints
         ("r/python", "python"),
         ("/r/python", "python"),
         ("/r/python/", "python"),
+        ("https://www.reddit.com/r/python/top/", "python"),
         ("R/Python", "Python"),  # case preserved
         ("  python  ", "python"),
     ],
@@ -35,6 +36,7 @@ def test_normalize_subreddit(given: str, expected: str) -> None:
         ("u/spez", "spez"),
         ("/u/spez", "spez"),
         ("user/spez", "spez"),
+        ("https://www.reddit.com/user/spez/comments/", "spez"),
         ("@spez", "spez"),
         ("  spez  ", "spez"),
     ],
@@ -54,11 +56,46 @@ def test_normalize_username(given: str, expected: str) -> None:
         ("/r/python/comments/abc123/title/", "abc123"),
         ("https://www.reddit.com/r/python/comments/abc123/title/", "abc123"),
         ("https://old.reddit.com/r/python/comments/abc123.json", "abc123"),
+        ("https://old.reddit.com/r/python/comments/abc123.json?sort=top", "abc123"),
         ("https://www.reddit.com/comments/xyz789/", "xyz789"),
+        ("https://redd.it/abc123?share_id=x", "abc123"),
     ],
 )
 def test_extract_post_id(given: str, expected: str) -> None:
     assert endpoints.extract_post_id(given) == expected
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "r/python/comments/abc123",
+        "python/hot",
+        "python dev",
+        "",
+    ],
+)
+def test_normalize_subreddit_rejects_path_like_values(given: str) -> None:
+    with pytest.raises(ValueError):
+        endpoints.normalize_subreddit(given)
+
+
+@pytest.mark.parametrize("given", ["u/spez/comments", "bad user", ""])
+def test_normalize_username_rejects_path_like_values(given: str) -> None:
+    with pytest.raises(ValueError):
+        endpoints.normalize_username(given)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "https://www.reddit.com/r/python/",
+        "abc123/comments",
+        "",
+    ],
+)
+def test_extract_post_id_rejects_bad_values(given: str) -> None:
+    with pytest.raises(ValueError):
+        endpoints.extract_post_id(given)
 
 
 # ---- URL builders -----------------------------------------------------

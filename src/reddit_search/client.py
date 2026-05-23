@@ -162,7 +162,15 @@ class RedditClient:
 
         self._vlog(f"GET ({self.auth.tier}) {url}")
         send_url = rewrite_url_for_auth(url, authed=self.auth.is_authed)
-        body = self._fetch_with_retry(send_url)
+        try:
+            body = self._fetch_with_retry(send_url)
+        except _RateLimited429 as e:
+            raise RateLimitedError(
+                "Reddit rate limit hit after retries.",
+                hint="Wait 30-60s and retry. The CLI auto-throttles and caches.",
+                retry_after=60,
+                url=send_url,
+            ) from e
         if self.cache:
             ttl = ttl_seconds if ttl_seconds is not None else TTL.get(ttl_key, DEFAULT_TTL)
             self.cache.set(cache_key, body, ttl=ttl)
@@ -197,7 +205,15 @@ class RedditClient:
 
         self._vlog(f"POST ({self.auth.tier}) {url}")
         send_url = rewrite_url_for_auth(url, authed=self.auth.is_authed)
-        body = self._post_with_retry(send_url, form)
+        try:
+            body = self._post_with_retry(send_url, form)
+        except _RateLimited429 as e:
+            raise RateLimitedError(
+                "Reddit rate limit hit after retries.",
+                hint="Wait 30-60s and retry. The CLI auto-throttles and caches.",
+                retry_after=60,
+                url=send_url,
+            ) from e
         if self.cache and ttl_key:
             ttl = ttl_seconds if ttl_seconds is not None else TTL.get(ttl_key, DEFAULT_TTL)
             self.cache.set(cache_key, body, ttl=ttl)

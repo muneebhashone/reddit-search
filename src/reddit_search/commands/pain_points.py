@@ -92,6 +92,10 @@ def pain_points_command(
             raise BadRequestError(f"--time must be one of {list(endpoints.TIME_FILTERS)}")
         if not (1 <= limit <= 200):
             raise BadRequestError("--limit must be 1..200")
+        if not (1 <= max_subs <= 15):
+            raise BadRequestError("--max-subs must be 1..15")
+        if min_score < 0:
+            raise BadRequestError("--min-score must be >= 0")
 
         if subreddit:
             result = asyncio.run(
@@ -125,6 +129,8 @@ def pain_points_command(
             )
     except RedditError as e:
         emit_error(e, pretty=app_ctx.pretty)
+    except ValueError as e:
+        emit_error(BadRequestError(str(e)), pretty=app_ctx.pretty)
 
 
 def _match_text(text: str) -> list[str]:
@@ -256,8 +262,10 @@ async def _filter_and_optionally_enrich(
 ) -> dict[str, Any]:
     seen: set[str] = set()
     matched_posts: list[dict[str, Any]] = []
+    warnings: list[str] = []
     for raw in responses:
         if isinstance(raw, dict) and "error" in raw and "kind" not in raw:
+            warnings.append(f"source fetch failed: {raw['error']}")
             continue
         listing = parsers.normalize_post_listing(raw)
         for p in listing["posts"]:
@@ -293,6 +301,9 @@ async def _filter_and_optionally_enrich(
         )
         for p, raw in zip(targets, cm_responses):
             if isinstance(raw, dict) and "error" in raw and "kind" not in raw:
+                warnings.append(
+                    f"comment enrichment failed for post {p.get('id')}: {raw['error']}"
+                )
                 continue
             parsed = parsers.parse_post_with_comments(raw)
             for c in parsed.get("comments", []):
@@ -320,8 +331,14 @@ async def _filter_and_optionally_enrich(
         "stats": {
             "post_matches": len(matched_posts),
             "comment_matches": len(comment_hits),
+            "source_failures": len(
+                [w for w in warnings if w.startswith("source fetch failed")]
+            ),
+            "comment_fetch_failures": len(
+                [w for w in warnings if w.startswith("comment enrichment failed")]
+            ),
         },
-        "warnings": [],
+        "warnings": warnings,
         "note": (
             "Matches are based on curated keyword regex only. "
             "The calling agent should classify each match semantically "

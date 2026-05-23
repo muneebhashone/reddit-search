@@ -299,6 +299,10 @@ def test_expand_stubs_respects_expand_limit_budget(
         expand_limit=50,  # only one stub fits; "big" picked greedily
     )
     assert result["expand_limit_hit"] is True
+    assert respx.calls.call_count == 1
     # `small` was not selected -> stays in remaining
     remaining_ids = {s["id"] for s in result["remaining_stubs"]}
     assert "small" in remaining_ids
+    assert "big" in remaining_ids
+    big_remaining = next(s for s in result["remaining_stubs"] if s["id"] == "big")
+    assert len(big_remaining["children_ids"]) == 150

@@ -84,19 +84,7 @@ def test_fetch_429_retries_then_succeeds(client: RedditClient) -> None:
 def test_fetch_persistent_429_raises_after_retries(client: RedditClient) -> None:
     respx.get(URL).mock(return_value=httpx.Response(429))
     with pytest.raises(RateLimitedError):
-        # Note: the raw _RateLimited429 internal exception bubbles up as itself
-        # via tenacity's reraise=True. The HTTP-layer outer handler catches it
-        # in actual command flow; here we just confirm retries exhaust.
-        try:
-            client.fetch(URL, ttl_key="subreddit.hot")
-        except Exception as e:
-            # Map tenacity bubble-up: the internal _RateLimited429 marker
-            # surfaces — the command wrapper converts it. For client-level
-            # use, we accept either the internal marker or RateLimitedError.
-            from reddit_search.client import _RateLimited429
-            if isinstance(e, _RateLimited429):
-                raise RateLimitedError("rate limit exhausted") from e
-            raise
+        client.fetch(URL, ttl_key="subreddit.hot")
 
 
 @respx.mock
