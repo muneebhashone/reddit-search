@@ -34,13 +34,19 @@ reddit-search --help
 
 ## Install the agent skill
 
-Print the bundled `SKILL.md` and drop it into Claude Code's skills directory:
+Install from [skills.sh](https://www.skills.sh/):
+
+```bash
+npx skills add muneebhashone/reddit-search
+```
+
+Or print the bundled `SKILL.md` and drop it into Claude Code's skills directory:
 
 ```bash
 reddit-search skill > ~/.claude/skills/reddit-search.md
 ```
 
-(Or for any other skill-aware agent, follow that agent's install procedure with the same file.)
+(For any other skill-aware agent, follow that agent's install procedure with the same file.)
 
 ## Usage
 
