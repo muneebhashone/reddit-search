@@ -60,3 +60,8 @@ class ParseError(RedditError):
 class CacheError(RedditError):
     type = "cache"
     exit_code = 6
+
+
+class AuthError(RedditError):
+    type = "auth"
+    exit_code = 7

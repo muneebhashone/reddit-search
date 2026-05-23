@@ -97,12 +97,52 @@ Reddit's public JSON API limits us to:
 - Pagination caps at ~1000 items per listing (Reddit hard limit).
 - "Load more" comment stubs can't be expanded (we surface them in `comment_stats.expandable_stubs` so you know what's missing).
 
+Enabling OAuth (below) raises the rate to ~100/min and auto-expands the stubs.
+
+## Optional: OAuth
+
+The CLI works fully unauthenticated. Adding OAuth unlocks:
+
+- ~100 req/min instead of ~60.
+- Automatic expansion of "load more" comment stubs (so `post` / `comments` return full threads).
+- (Tier 2 only) user-context endpoints and access to private subreddits the user belongs to.
+
+Two tiers, auto-detected at every invocation:
+
+| Tier | Trigger | Setup |
+|---|---|---|
+| 1. App-only | `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` env vars | Create a Reddit script app, copy the two values into env |
+| 2. User-context | Tier 1 + `reddit-search auth login` | One-time browser flow; refresh token stored in OS keyring |
+
+Quick check:
+
+```bash
+reddit-search auth status        # which tier am I on right now?
+reddit-search auth test          # actually call Reddit and report ok/fail
+reddit-search auth login         # interactive browser flow for Tier 2
+reddit-search auth logout        # delete the stored refresh token
+```
+
+Full step-by-step (Reddit app creation, redirect URI, troubleshooting):
+
+```bash
+reddit-search skill oauth-setup
+```
+
+The redirect URI on your Reddit script app must be exactly:
+```
+http://127.0.0.1:65010/callback
+```
+
+When auth is active, `post` and `comments` auto-expand stubs up to `--expand-limit N` (default 200 hidden comments). Use `--no-expand` to keep stubs.
+
 For full design rationale and ecosystem-aware best practices, see the bundled docs:
 
 ```bash
 reddit-search skill                      # main SKILL.md
 reddit-search skill api-quirks           # Reddit JSON shape reference
 reddit-search skill research-strategies  # research-flow recipes
+reddit-search skill oauth-setup          # optional OAuth setup
 ```
 
 ## Development

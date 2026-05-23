@@ -152,9 +152,9 @@ reddit-search pain-points r/saas --time month | jq '.results | group_by(.pain_ma
 
 ## Gotchas
 
-- **Unauthenticated rate limit is ~60 req/min per IP.** The CLI auto-throttles to ~1 req/sec with jitter. If you fan out via shell loops, you'll exceed this — use `research` (built-in concurrency + pacing) instead.
+- **Unauthenticated rate limit is ~60 req/min per IP.** The CLI auto-throttles to ~1 req/sec with jitter. If you fan out via shell loops, you'll exceed this — use `research` (built-in concurrency + pacing) instead. With OAuth, the floor drops to ~0.6 req/sec.
 - **Pagination caps at ~1000 items per listing.** This is a Reddit hard limit, not a bug. `pagination.has_more` reflects whether Reddit returned an `after` cursor.
-- **`expandable_stubs` in comment trees cannot be expanded without OAuth.** Each stub has an `id` and `count` of how many comments are hidden. When summarizing a thread, acknowledge if the stub count is large.
+- **Comment stubs.** Unauth: `expandable_stubs` cannot be expanded — surface the count when summarizing. Authed: stubs auto-expand up to `--expand-limit` (default 200 hidden comments per call). Check `post.comment_stats.expanded_via_oauth` and `comment_stats.expand_limit_hit` to know how much of the thread you saw.
 - **`pain-points` returns raw matches, not classifications.** The `pain_matches` field lists which regex patterns hit. Classify semantically yourself.
 - **`research` uses async fan-out.** Default `--max-subs 5` finishes in ~10–15s. Raising it linearly increases runtime because of rate limit pacing.
 - **Cache TTLs vary by endpoint.** `subreddit hot` = 5min, `post` = 1h, `discover` = 24h. Use `--no-cache` to force-refresh. Reddit data is stable enough that the cache is almost always the right call.
@@ -171,10 +171,38 @@ reddit-search pain-points r/saas --time month | jq '.results | group_by(.pain_ma
 - Pipe to `jq` to extract fields you actually need before reading the output.
 - Cache hits cost zero tokens and zero requests — re-running the same query within TTL is free.
 
+## Optional: OAuth for higher rate limits + full comments
+
+The tool works fully unauthenticated. Adding OAuth unlocks:
+
+- ~100 req/min (vs ~60) — `research`, `pain-points`, `trending` complete noticeably faster.
+- Comment-stub auto-expansion — `post` / `comments` return full threads instead of `expandable_stubs` markers.
+
+Two tiers, auto-detected by env vars + keyring at every invocation:
+
+| Tier | Setup | Activates |
+|---|---|---|
+| 1. App-only | `REDDIT_CLIENT_ID` + `REDDIT_CLIENT_SECRET` env vars | rate-limit bump + stub expansion |
+| 2. User-context | Tier 1 + `reddit-search auth login` (one-time browser flow) | + user endpoints, private subs the user belongs to |
+
+Quick check & test:
+
+```bash
+reddit-search auth status          # which tier am I on right now
+reddit-search auth test            # make one authenticated call to verify creds
+reddit-search auth login           # browser flow for Tier 2 (interactive)
+reddit-search auth logout          # delete the stored refresh token
+```
+
+When auth is active, every `post` / `comments` call automatically expands "load more" stubs up to `--expand-limit N` (default 200 hidden comments). Use `--no-expand` to keep stubs as-is. Output adds an `expansion` block with `{attempted, expanded_via_oauth, calls_made, expand_limit_hit}` and `comment_stats.expandable_stubs` shrinks (or empties).
+
+Setup is one-time: create a Reddit "script" app at <https://www.reddit.com/prefs/apps>, paste `http://127.0.0.1:65010/callback` as the redirect URI, copy the client ID + secret into env vars. Full step-by-step in `reddit-search skill oauth-setup`.
+
 ## References (load on demand)
 
 - `reddit-search skill api-quirks` — Reddit JSON shape, t1/t2/t3/t5 prefixes, Listing wrapper, more-stub semantics. Load this when you need to write custom `jq` over deeper structures or hit fields not in the normalized output.
 - `reddit-search skill research-strategies` — Pre-built recipes for SaaS pain discovery, niche trend watching, opinion-leader tracking, and competitive-mention surveillance. Load this when planning a multi-step research session.
+- `reddit-search skill oauth-setup` — Step-by-step setup for the optional OAuth tiers above. Load this when the user wants to enable auth, or when an `auth` command returns an error you need to interpret.
 
 ## Install
 

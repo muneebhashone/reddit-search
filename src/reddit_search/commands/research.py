@@ -134,7 +134,10 @@ async def _research(
     seed_subs: str | None,
 ) -> dict[str, Any]:
     async with AsyncRedditFetcher(
-        cache=app_ctx.cache, verbose=app_ctx.verbose, max_concurrency=5
+        cache=app_ctx.cache,
+        verbose=app_ctx.verbose,
+        max_concurrency=5,
+        auth=app_ctx.auth,
     ) as fetcher:
         warnings: list[str] = []
 

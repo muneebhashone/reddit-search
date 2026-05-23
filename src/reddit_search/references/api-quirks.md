@@ -73,12 +73,10 @@ When a comment tree exceeds Reddit's response limit, branches collapse to:
 }
 ```
 
-**Expanding these requires OAuth** (`/api/morechildren`). Unauthenticated access cannot retrieve the hidden bodies. The CLI surfaces them in `comment_stats.expandable_stubs[]` so you know:
-- How many comments are hidden (`count`)
-- Where in the tree they live (`parent_id`, `depth`)
-- That the picture is incomplete
+**Expanding these requires OAuth** (`/api/morechildren`). The CLI handles this automatically when authenticated:
 
-When summarizing a thread, mention this if `expandable_count` is meaningful (say, > 20% of `total_fetched`).
+- **Unauthenticated**: cannot expand. The CLI surfaces stubs in `comment_stats.expandable_stubs[]` so you know how many comments are hidden (`count`), where in the tree they live (`parent_id`, `depth`), and that the picture is incomplete. When summarizing, mention if `expandable_count` is meaningful (say, > 20% of `total_fetched`).
+- **Authenticated** (Tier 1 or 2 - see `reddit-search skill oauth-setup`): the CLI auto-expands stubs via `POST /api/morechildren` up to `--expand-limit N` (default 200 hidden comments). It selects stubs greedily by descending `count`, batches each stub's `children_ids` into chunks of <=100 (Reddit's hard cap per call), splices the returned `t1` nodes back into the tree under their `parent_id`, and reports `comment_stats.expanded_via_oauth`, `comment_stats.expand_limit_hit`, plus an `expansion` block on the envelope. Stubs that didn't fit under the budget (or were newly returned inside the expansion response) remain in `expandable_stubs[]`.
 
 ## Edited / removed / deleted bodies
 

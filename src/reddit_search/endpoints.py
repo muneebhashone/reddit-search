@@ -1,8 +1,13 @@
 """URL builders for Reddit's public .json endpoints.
 
-We use `old.reddit.com` because its WAF is more permissive for unauthenticated
-clients (research found ~92% success vs ~61% on www.reddit.com). All requests
-include `raw_json=1` to disable HTML entity escaping in returned bodies.
+We use `old.reddit.com` as the canonical base for unauth requests because its
+WAF is more permissive for unauthenticated clients (research found ~92%
+success vs ~61% on www.reddit.com). When the HTTP client is authed it
+transparently rewrites these URLs to ``oauth.reddit.com`` (see
+client.rewrite_url_for_auth).
+
+All requests include ``raw_json=1`` to disable HTML entity escaping in
+returned bodies.
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 BASE = "https://old.reddit.com"
+OAUTH_BASE = "https://oauth.reddit.com"
 
 # Sort options
 LISTING_SORTS = ("hot", "new", "top", "rising", "controversial")
@@ -137,3 +143,50 @@ def subreddits_search(query: str, **params: Any) -> str:
 
 def trending_subreddits() -> str:
     return f"{BASE}/api/trending_subreddits.json?{_qs({})}"
+
+
+# ---- OAuth-only endpoints --------------------------------------------------
+#
+# These live on oauth.reddit.com and are only callable when the client carries
+# a bearer token. We DO NOT use BASE for these because the client's URL-rewrite
+# layer rewrites BASE -> OAUTH_BASE only when authed; for endpoints that are
+# meaningless without auth, hard-coding OAUTH_BASE avoids confusion.
+
+
+# Reddit caps `children` at 100 IDs per /api/morechildren call.
+MORECHILDREN_MAX_CHILDREN = 100
+
+
+def morechildren(
+    post_fullname: str,
+    children_ids: list[str],
+    *,
+    sort: str = "confidence",
+    depth: int = 10,
+    limit_children: bool = True,
+) -> tuple[str, dict[str, Any]]:
+    """Build (url, form_body) for POST /api/morechildren.
+
+    ``post_fullname`` must include the ``t3_`` prefix (Reddit's "link_id").
+    ``children_ids`` are bare IDs (no prefix). Reddit caps `children` at 100
+    per call; if ``limit_children`` is True we slice to that cap and surface
+    the truncation in the caller.
+    """
+    if not post_fullname.startswith("t3_"):
+        post_fullname = f"t3_{post_fullname}"
+    ids = children_ids[:MORECHILDREN_MAX_CHILDREN] if limit_children else children_ids
+    form = {
+        "api_type": "json",
+        "link_id": post_fullname,
+        "children": ",".join(ids),
+        "sort": sort,
+        "depth": str(depth),
+        "limit_children": "false",
+        "raw_json": "1",
+    }
+    return f"{OAUTH_BASE}/api/morechildren", form
+
+
+def me_endpoint() -> str:
+    """/api/v1/me.json -- user-context Tier 2 auth-test target."""
+    return f"{OAUTH_BASE}/api/v1/me?{_qs({})}"

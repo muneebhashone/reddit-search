@@ -141,7 +141,10 @@ async def _fetch_all(
     sub: str,
 ) -> list:
     async with AsyncRedditFetcher(
-        cache=app_ctx.cache, verbose=app_ctx.verbose, max_concurrency=4
+        cache=app_ctx.cache,
+        verbose=app_ctx.verbose,
+        max_concurrency=4,
+        auth=app_ctx.auth,
     ) as fetcher:
         # First-round fetches
         first_coros = [fetcher.fetch(u, k) for (u, k) in urls]

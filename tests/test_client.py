@@ -9,7 +9,7 @@ import pytest
 import respx
 
 from reddit_search.cache import RedditCache
-from reddit_search.client import RedditClient
+from reddit_search.client import RedditClient, tier_cache_key
 from reddit_search.errors import (
     NetworkError,
     NotFoundError,
@@ -101,7 +101,8 @@ def test_fetch_persistent_429_raises_after_retries(client: RedditClient) -> None
 
 @respx.mock
 def test_fetch_cache_hit_does_not_call_http(client: RedditClient, cache: RedditCache) -> None:
-    cache.set(URL, {"cached": True}, ttl=60)
+    # Cache keys are tier-prefixed; client.auth.tier == "none" by default.
+    cache.set(tier_cache_key(URL, "none"), {"cached": True}, ttl=60)
     route = respx.get(URL).mock(return_value=httpx.Response(200, json={"fresh": True}))
     body = client.fetch(URL, ttl_key="subreddit.hot")
     assert body == {"cached": True}
@@ -113,8 +114,8 @@ def test_fetch_writes_to_cache(client: RedditClient, cache: RedditCache) -> None
     respx.get(URL).mock(return_value=httpx.Response(200, json={"foo": "bar"}))
     body = client.fetch(URL, ttl_key="subreddit.hot")
     assert body == {"foo": "bar"}
-    # Subsequent call hits cache, not network.
-    cached = cache.get(URL)
+    # Cache entry is stored under the tier-prefixed key.
+    cached = cache.get(tier_cache_key(URL, "none"))
     assert cached == {"foo": "bar"}
 
 

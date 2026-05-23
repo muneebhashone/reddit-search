@@ -160,7 +160,10 @@ async def _mine_subreddit(
     include_comments: bool,
 ) -> dict[str, Any]:
     async with AsyncRedditFetcher(
-        cache=app_ctx.cache, verbose=app_ctx.verbose, max_concurrency=4
+        cache=app_ctx.cache,
+        verbose=app_ctx.verbose,
+        max_concurrency=4,
+        auth=app_ctx.auth,
     ) as fetcher:
         # Fetch top + hot in parallel - broader candidate pool.
         urls = [
@@ -191,7 +194,10 @@ async def _mine_topic(
     include_comments: bool,
 ) -> dict[str, Any]:
     async with AsyncRedditFetcher(
-        cache=app_ctx.cache, verbose=app_ctx.verbose, max_concurrency=5
+        cache=app_ctx.cache,
+        verbose=app_ctx.verbose,
+        max_concurrency=5,
+        auth=app_ctx.auth,
     ) as fetcher:
         # Discover subs
         discover_url = endpoints.subreddits_search(topic, limit=max_subs * 2)

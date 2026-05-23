@@ -30,7 +30,9 @@ from reddit_search import __version__
 from reddit_search.cache import RedditCache
 from reddit_search.client import RedditClient
 from reddit_search.context import AppContext
+from reddit_search.oauth import detect_auth_tier
 from reddit_search.commands.about import about_command
+from reddit_search.commands.auth import auth_command
 from reddit_search.commands.cache_cmd import cache_command
 from reddit_search.commands.comments import comments_command
 from reddit_search.commands.discover import discover_command
@@ -90,10 +92,16 @@ def main(
         help="Print version and exit.",
     ),
 ) -> None:
-    """Initialise shared app context (HTTP client + cache) for every subcommand."""
+    """Initialise shared app context (HTTP client + cache + auth) for every subcommand."""
     cache = RedditCache(enabled=not no_cache)
-    client = RedditClient(cache=cache, verbose=verbose)
-    ctx.obj = AppContext(client=client, cache=cache, pretty=pretty, verbose=verbose)
+    auth = detect_auth_tier(cache, verbose=verbose)
+    if verbose and auth.warning:
+        sys.stderr.write(f"[reddit-search] auth warning: {auth.warning}\n")
+        sys.stderr.flush()
+    client = RedditClient(cache=cache, verbose=verbose, auth=auth)
+    ctx.obj = AppContext(
+        client=client, cache=cache, pretty=pretty, verbose=verbose, auth=auth
+    )
 
 
 # Register subcommands.
@@ -121,6 +129,10 @@ app.command(
     help="Surface posts/comments matching curated pain-keyword patterns.",
 )(pain_points_command)
 app.command(name="cache", help="Manage the on-disk cache (stats|clear|info).")(cache_command)
+app.command(
+    name="auth",
+    help="Optional OAuth: status | test | login | logout (raises rate limit + enables comment-stub expansion).",
+)(auth_command)
 app.command(name="skill", help="Print the bundled agent SKILL.md (or a reference doc).")(
     skill_command
 )

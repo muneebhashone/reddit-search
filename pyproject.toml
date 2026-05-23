@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "reddit-search"
-version = "0.1.0"
+version = "0.2.0"
 description = "Agent-first CLI for researching Reddit — search, browse, threads, trending, pain-point mining, multi-subreddit aggregation. Uses Reddit's public JSON API. JSON output."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,6 +29,7 @@ dependencies = [
     "tenacity>=8.2",
     "diskcache>=5.6",
     "pydantic>=2.6",
+    "keyring>=24",
 ]
 
 [project.optional-dependencies]

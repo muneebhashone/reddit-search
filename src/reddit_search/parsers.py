@@ -377,6 +377,143 @@ def normalize_mixed_listing(node: Any) -> dict[str, Any]:
     }
 
 
+# ---- morechildren expansion (OAuth-only feature) ----------------------
+
+
+def parse_more_response(raw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Parse a /api/morechildren JSON response into (new_comments, new_stubs).
+
+    The wire shape (with api_type=json) is:
+        {"json": {"errors": [...], "data": {"things": [
+            {"kind": "t1", "data": {...}},
+            {"kind": "more", "data": {...}},
+            ...
+        ]}}}
+
+    Each ``t1`` becomes a normalized comment with an empty ``replies`` list
+    (the response is flat -- nesting is re-established via ``parent_id`` in
+    :func:`splice_expanded`). Each ``more`` becomes a stub dict matching the
+    shape used by :func:`normalize_comment_tree`'s ``expandable_stubs``.
+    """
+    if not isinstance(raw, dict):
+        return [], []
+    things = (
+        raw.get("json", {}).get("data", {}).get("things", [])
+        if isinstance(raw.get("json"), dict)
+        else []
+    )
+    if not isinstance(things, list):
+        things = []
+    new_comments: list[dict[str, Any]] = []
+    new_stubs: list[dict[str, Any]] = []
+    for thing in things:
+        if not isinstance(thing, dict):
+            continue
+        kind = thing.get("kind")
+        data = thing.get("data") or {}
+        if kind == "t1":
+            out: dict[str, Any] = {}
+            for k in _COMMENT_FIELDS:
+                if k in data:
+                    out[k] = data[k]
+            fn = data.get("name") or (f"t1_{data['id']}" if data.get("id") else None)
+            if fn:
+                out["fullname"] = fn
+            out["replies"] = []
+            new_comments.append(out)
+        elif kind == "more":
+            new_stubs.append(
+                {
+                    "id": data.get("name") or data.get("id"),
+                    "count": data.get("count", 0),
+                    "parent_id": data.get("parent_id"),
+                    "depth": data.get("depth", 0),
+                    "children_ids": data.get("children") or [],
+                }
+            )
+    return new_comments, new_stubs
+
+
+def splice_expanded(
+    tree: list[dict[str, Any]], new_comments: list[dict[str, Any]]
+) -> int:
+    """Attach each comment in ``new_comments`` to its ``parent_id`` in the tree.
+
+    Comments whose parent is itself a new comment in this batch get attached
+    on a subsequent pass (we iterate until no progress is made or all are
+    placed). Returns the number of comments successfully attached.
+
+    ``tree`` is mutated in place.
+    """
+    # Build an index of fullname -> node for fast parent lookup. Walk the
+    # tree, indexing every node.
+    index: dict[str, dict[str, Any]] = {}
+
+    def _index(nodes: list[dict[str, Any]]) -> None:
+        for n in nodes:
+            fn = n.get("fullname") or n.get("name")
+            if fn:
+                index[fn] = n
+            _index(n.get("replies") or [])
+
+    _index(tree)
+
+    attached = 0
+    pending = list(new_comments)
+    # Up to a few passes to handle parents that are themselves in `pending`.
+    for _ in range(6):
+        if not pending:
+            break
+        still: list[dict[str, Any]] = []
+        for c in pending:
+            parent_fn = c.get("parent_id") or ""
+            if parent_fn.startswith("t3_"):
+                # Top-level comment under the post: append to tree root.
+                tree.append(c)
+                fn = c.get("fullname") or c.get("name")
+                if fn:
+                    index[fn] = c
+                attached += 1
+                continue
+            parent = index.get(parent_fn)
+            if parent is None:
+                still.append(c)
+                continue
+            parent.setdefault("replies", []).append(c)
+            fn = c.get("fullname") or c.get("name")
+            if fn:
+                index[fn] = c
+            attached += 1
+        if len(still) == len(pending):
+            break  # no progress, stop
+        pending = still
+    return attached
+
+
+def select_stubs_under_limit(
+    stubs: list[dict[str, Any]], expand_limit: int
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Greedily pick stubs (by descending ``count``) until the running sum of
+    ``count`` reaches ``expand_limit``. Returns (selected, remaining, limit_hit).
+
+    ``limit_hit`` is True iff some stubs were left unselected because of the
+    budget.
+    """
+    if expand_limit <= 0:
+        return [], list(stubs), bool(stubs)
+    ordered = sorted(stubs, key=lambda s: int(s.get("count") or 0), reverse=True)
+    selected: list[dict[str, Any]] = []
+    remaining: list[dict[str, Any]] = []
+    running = 0
+    for s in ordered:
+        if running < expand_limit:
+            selected.append(s)
+            running += int(s.get("count") or 0)
+        else:
+            remaining.append(s)
+    return selected, remaining, len(remaining) > 0
+
+
 # ---- post + comments combined endpoint --------------------------------
 
 

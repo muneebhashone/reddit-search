@@ -16,6 +16,7 @@ _VALID_REFS = {
     "skill": ("reddit_search", "SKILL.md"),
     "api-quirks": ("reddit_search.references", "api-quirks.md"),
     "research-strategies": ("reddit_search.references", "research-strategies.md"),
+    "oauth-setup": ("reddit_search.references", "oauth-setup.md"),
 }
 
 
@@ -23,7 +24,7 @@ def skill_command(
     ctx: typer.Context,
     which: str = typer.Argument(
         "skill",
-        help="What to print: skill | api-quirks | research-strategies.",
+        help="What to print: skill | api-quirks | research-strategies | oauth-setup.",
     ),
     list_all: bool = typer.Option(
         False,
@@ -50,6 +51,7 @@ def skill_command(
                 "  skill                - the main SKILL.md\n"
                 "  api-quirks           - Reddit JSON shape, t1/t3 prefixes, more-stubs\n"
                 "  research-strategies  - recipes for SaaS discovery, niche research\n"
+                "  oauth-setup          - optional OAuth setup (Reddit app + env vars)\n"
                 "\n"
                 "Install as a Claude Code skill:\n"
                 "  reddit-search skill > ~/.claude/skills/reddit-search.md\n"
