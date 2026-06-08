@@ -52,7 +52,6 @@ packages = ["src/reddit_search"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "src/reddit_search/SKILL.md" = "reddit_search/SKILL.md"
-"src/reddit_search/references" = "reddit_search/references"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
